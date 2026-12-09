@@ -4,6 +4,7 @@ import { Server } from "socket.io";
 import { verifyAccessToken } from "../utils/jwt.js";
 import { logger } from "../utils/logger.js";
 import { getEnv } from "../config/env.js";
+import { getUserStatus } from "../middleware/authenticate.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -23,18 +24,27 @@ export default fp(async function socketPlugin(fastify: FastifyInstance) {
     path: "/ws",
   });
 
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth.token as string | undefined;
     if (!token) {
       return next(new Error("Authentication required"));
     }
+    let userId: string;
     try {
-      const payload = verifyAccessToken(token);
-      socket.data.userId = payload.userId;
-      socket.data.userRole = payload.role;
+      userId = verifyAccessToken(token).userId;
+    } catch {
+      return next(new Error("Invalid token"));
+    }
+    try {
+      const status = await getUserStatus(userId);
+      if (!status || !status.isActive) {
+        return next(new Error("Account unavailable"));
+      }
+      socket.data.userId = userId;
+      socket.data.userRole = status.role;
       next();
     } catch {
-      next(new Error("Invalid token"));
+      next(new Error("Authentication failed"));
     }
   });
 

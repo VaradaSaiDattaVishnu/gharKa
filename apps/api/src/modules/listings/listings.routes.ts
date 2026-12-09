@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createListingSchema, updateListingSchema, listingsQuerySchema } from "@gharka/shared";
 import { authenticate } from "../../middleware/authenticate.js";
 import { authorize } from "../../middleware/authorize.js";
-import { validateBody, validateQuery } from "../../middleware/validate.js";
+import { validateBody, validateParams, validateQuery } from "../../middleware/validate.js";
 import * as controller from "./listings.controller.js";
 
 const idParamSchema = z.object({ id: z.string().uuid() });
@@ -23,6 +23,7 @@ export default async function listingsRoutes(fastify: FastifyInstance) {
 
   fastify.get(
     "/:id",
+    { preHandler: [validateParams(idParamSchema)] },
     controller.getById
   );
 
@@ -34,19 +35,19 @@ export default async function listingsRoutes(fastify: FastifyInstance) {
 
   fastify.patch(
     "/:id",
-    { preHandler: [authenticate, authorize(["SELLER", "ADMIN"]), validateBody(updateListingSchema)] },
+    { preHandler: [authenticate, authorize(["SELLER", "ADMIN"]), validateParams(idParamSchema), validateBody(updateListingSchema)] },
     controller.update
   );
 
   fastify.delete(
     "/:id",
-    { preHandler: [authenticate, authorize(["SELLER", "ADMIN"])] },
+    { preHandler: [authenticate, authorize(["SELLER", "ADMIN"]), validateParams(idParamSchema)] },
     controller.remove
   );
 
   fastify.patch(
     "/:id/toggle",
-    { preHandler: [authenticate, authorize(["SELLER", "ADMIN"])] },
+    { preHandler: [authenticate, authorize(["SELLER", "ADMIN"]), validateParams(idParamSchema)] },
     controller.toggleActive
   );
 }

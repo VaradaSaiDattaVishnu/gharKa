@@ -34,8 +34,8 @@ export async function update(request: FastifyRequest, reply: FastifyReply) {
 
 export async function remove(request: FastifyRequest, reply: FastifyReply) {
   const params = request.params as { id: string };
-  await listingsService.remove(params.id, request.userId);
-  return reply.send({ success: true, data: null });
+  const result = await listingsService.removeListing(params.id, request.userId);
+  return reply.send({ success: true, data: result });
 }
 
 export async function toggleActive(request: FastifyRequest, reply: FastifyReply) {

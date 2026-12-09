@@ -22,7 +22,10 @@ export async function sendMessage(request: FastifyRequest, reply: FastifyReply) 
     body.content
   );
 
-  request.server.io.to(`user:${message.receiverId}`).emit("message:new", message);
+  // Both parties: the receiver sees it live, the sender's other tabs stay in sync.
+  request.server.io
+    .to([`user:${message.receiverId}`, `user:${message.senderId}`])
+    .emit("message:new", message);
 
   return reply.code(201).send({ success: true, data: message });
 }

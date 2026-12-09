@@ -37,6 +37,19 @@ export default fp(async function errorHandlerPlugin(fastify: FastifyInstance) {
       });
     }
 
+    // Fastify's own client errors (malformed JSON, empty body, 413, 429...)
+    // carry a 4xx statusCode; report them as such instead of a generic 500.
+    const statusCode = (error as FastifyError).statusCode;
+    if (statusCode && statusCode >= 400 && statusCode < 500) {
+      return reply.code(statusCode).send({
+        success: false,
+        error: {
+          code: (error as FastifyError).code ?? "BAD_REQUEST",
+          message: error.message,
+        },
+      });
+    }
+
     logger.error({ err: error, url: request.url, method: request.method }, "Unhandled error");
 
     return reply.code(500).send({

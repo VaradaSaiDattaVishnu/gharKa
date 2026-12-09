@@ -1,20 +1,50 @@
-import { eq, and, sql, lt } from "drizzle-orm";
+import { eq, and, sql, desc, count } from "drizzle-orm";
 import { getDb } from "../../db/index.js";
-import { foodListings, users } from "../../db/schema.js";
+import { foodListings, orders, users } from "../../db/schema.js";
 import { buildDistanceQuery, buildDistanceFilter } from "../../utils/geo-query.js";
-import { buildCursorMeta } from "../../utils/pagination.js";
 import { AppError } from "../../plugins/error-handler.plugin.js";
 import type { CreateListingInput, UpdateListingInput, ListingsQuery } from "@gharka/shared";
+
+type ListingRow = typeof foodListings.$inferSelect;
+
+// Drizzle returns DECIMAL columns as strings; the API contract (and both
+// clients) treat price/coordinates as numbers.
+export function serializeListing<T extends Pick<ListingRow, "price" | "latitude" | "longitude">>(
+  row: T
+) {
+  return {
+    ...row,
+    price: Number(row.price),
+    latitude: Number(row.latitude),
+    longitude: Number(row.longitude),
+  };
+}
+
+const sellerColumns = {
+  sellerName: users.name,
+  sellerAvatar: users.avatarUrl,
+};
+
+function withSeller<T extends ListingRow & { sellerName: string | null; sellerAvatar: string | null }>(
+  row: T
+) {
+  const { sellerName, sellerAvatar, ...listing } = row;
+  return {
+    ...serializeListing(listing),
+    seller: { id: listing.sellerId, name: sellerName, avatarUrl: sellerAvatar },
+  };
+}
 
 export async function listNearby(query: ListingsQuery) {
   const db = getDb();
   const { lat, lng, radius, category, cursor, limit } = query;
+  const offset = Math.max(0, Number.parseInt(cursor ?? "0", 10) || 0);
   const distanceExpr = buildDistanceQuery(lat, lng);
-  const distanceFilterExpr = buildDistanceFilter(lat, lng, radius);
 
   const conditions = [
     eq(foodListings.isActive, true),
-    sql`${distanceFilterExpr}`,
+    eq(users.isActive, true),
+    buildDistanceFilter(lat, lng, radius),
     sql`(${foodListings.expiresAt} IS NULL OR ${foodListings.expiresAt} > NOW())`,
     sql`${foodListings.availableQuantity} > 0`,
   ];
@@ -23,48 +53,29 @@ export async function listNearby(query: ListingsQuery) {
     conditions.push(eq(foodListings.category, category));
   }
 
-  if (cursor) {
-    const [cursorRow] = await db
-      .select({ id: foodListings.id })
-      .from(foodListings)
-      .where(eq(foodListings.id, cursor))
-      .limit(1);
-    if (cursorRow) {
-      conditions.push(sql`${foodListings.id} > ${cursor}`);
-    }
-  }
-
   const rows = await db
     .select({
-      id: foodListings.id,
-      sellerId: foodListings.sellerId,
-      title: foodListings.title,
-      description: foodListings.description,
-      images: foodListings.images,
-      price: foodListings.price,
-      quantity: foodListings.quantity,
-      availableQuantity: foodListings.availableQuantity,
-      category: foodListings.category,
-      latitude: foodListings.latitude,
-      longitude: foodListings.longitude,
-      isActive: foodListings.isActive,
-      createdAt: foodListings.createdAt,
-      updatedAt: foodListings.updatedAt,
-      expiresAt: foodListings.expiresAt,
-      distance: distanceExpr.as("distance"),
-      sellerName: users.name,
-      sellerAvatar: users.avatarUrl,
+      listing: foodListings,
+      distance: distanceExpr,
+      ...sellerColumns,
     })
     .from(foodListings)
-    .leftJoin(users, eq(foodListings.sellerId, users.id))
+    .innerJoin(users, eq(foodListings.sellerId, users.id))
     .where(and(...conditions))
-    .orderBy(sql`distance ASC`)
-    .limit(limit + 1);
+    .orderBy(distanceExpr, desc(foodListings.createdAt), foodListings.id)
+    .limit(limit + 1)
+    .offset(offset);
 
-  const meta = buildCursorMeta(rows, limit);
-  const items = rows.slice(0, limit);
+  const hasMore = rows.length > limit;
+  const items = rows.slice(0, limit).map(({ listing, distance, sellerName, sellerAvatar }) => ({
+    ...withSeller({ ...listing, sellerName, sellerAvatar }),
+    distance: Number(distance),
+  }));
 
-  return { items, meta };
+  return {
+    items,
+    meta: { cursor: hasMore ? String(offset + limit) : null, hasMore },
+  };
 }
 
 export async function listBySeller(sellerId: string) {
@@ -73,21 +84,22 @@ export async function listBySeller(sellerId: string) {
     .select()
     .from(foodListings)
     .where(eq(foodListings.sellerId, sellerId))
-    .orderBy(sql`${foodListings.createdAt} DESC`);
-  return { items: rows, meta: { hasMore: false, cursor: null } };
+    .orderBy(desc(foodListings.createdAt));
+  return { items: rows.map(serializeListing), meta: { hasMore: false, cursor: null } };
 }
 
 export async function getById(id: string) {
   const db = getDb();
-  const [listing] = await db
-    .select()
+  const [row] = await db
+    .select({ listing: foodListings, ...sellerColumns })
     .from(foodListings)
+    .innerJoin(users, eq(foodListings.sellerId, users.id))
     .where(eq(foodListings.id, id))
     .limit(1);
-  if (!listing) {
+  if (!row) {
     throw new AppError(404, "LISTING_NOT_FOUND", "Listing not found");
   }
-  return listing;
+  return withSeller({ ...row.listing, sellerName: row.sellerName, sellerAvatar: row.sellerAvatar });
 }
 
 export async function create(sellerId: string, data: CreateListingInput) {
@@ -108,7 +120,7 @@ export async function create(sellerId: string, data: CreateListingInput) {
       expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
     })
     .returning();
-  return listing;
+  return serializeListing(listing);
 }
 
 export async function update(id: string, sellerId: string, data: UpdateListingInput) {
@@ -123,37 +135,63 @@ export async function update(id: string, sellerId: string, data: UpdateListingIn
     throw new AppError(404, "LISTING_NOT_FOUND", "Listing not found or access denied");
   }
 
-  const updateData: Record<string, unknown> = { updatedAt: new Date() };
-  if (data.title) updateData.title = data.title;
+  const updateData: Partial<typeof foodListings.$inferInsert> = { updatedAt: new Date() };
+  if (data.title !== undefined) updateData.title = data.title;
   if (data.description !== undefined) updateData.description = data.description;
-  if (data.images) updateData.images = data.images;
-  if (data.price) updateData.price = data.price.toString();
-  if (data.quantity) {
-    const diff = data.quantity - Number(existing.quantity);
+  if (data.images !== undefined) updateData.images = data.images;
+  if (data.price !== undefined) updateData.price = data.price.toString();
+  if (data.quantity !== undefined) {
+    // `quantity` is the total cooked; keep what's already been ordered reserved.
+    const reserved = existing.quantity - existing.availableQuantity;
+    if (data.quantity < reserved) {
+      throw new AppError(
+        400,
+        "QUANTITY_BELOW_ORDERED",
+        `${reserved} portion(s) are already ordered; quantity can't go below that`
+      );
+    }
     updateData.quantity = data.quantity;
-    updateData.availableQuantity = Math.max(0, Number(existing.availableQuantity) + diff);
+    updateData.availableQuantity = data.quantity - reserved;
   }
-  if (data.category) updateData.category = data.category;
-  if (data.expiresAt) updateData.expiresAt = new Date(data.expiresAt);
+  if (data.category !== undefined) updateData.category = data.category;
+  if (data.expiresAt !== undefined) updateData.expiresAt = new Date(data.expiresAt);
 
   const [listing] = await db
     .update(foodListings)
     .set(updateData)
     .where(eq(foodListings.id, id))
     .returning();
-  return listing;
+  return serializeListing(listing);
 }
 
-export async function remove(id: string, sellerId: string) {
+// Listings with order history are deactivated rather than deleted: deleting
+// would cascade and wipe those orders and their chats for both parties.
+export async function removeListing(id: string, sellerId?: string) {
   const db = getDb();
-  const [listing] = await db
-    .delete(foodListings)
-    .where(and(eq(foodListings.id, id), eq(foodListings.sellerId, sellerId)))
-    .returning();
-  if (!listing) {
+  const where = sellerId
+    ? and(eq(foodListings.id, id), eq(foodListings.sellerId, sellerId))
+    : eq(foodListings.id, id);
+
+  const [existing] = await db.select().from(foodListings).where(where).limit(1);
+  if (!existing) {
     throw new AppError(404, "LISTING_NOT_FOUND", "Listing not found or access denied");
   }
-  return listing;
+
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(orders)
+    .where(eq(orders.listingId, id));
+
+  if (total > 0) {
+    await db
+      .update(foodListings)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(eq(foodListings.id, id));
+    return { deleted: false, deactivated: true };
+  }
+
+  await db.delete(foodListings).where(eq(foodListings.id, id));
+  return { deleted: true, deactivated: false };
 }
 
 export async function toggleActive(id: string, sellerId: string) {
@@ -173,5 +211,5 @@ export async function toggleActive(id: string, sellerId: string) {
     .set({ isActive: !existing.isActive, updatedAt: new Date() })
     .where(eq(foodListings.id, id))
     .returning();
-  return listing;
+  return serializeListing(listing);
 }

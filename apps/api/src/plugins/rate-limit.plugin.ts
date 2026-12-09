@@ -4,7 +4,9 @@ import rateLimit from "@fastify/rate-limit";
 
 export default fp(async function rateLimitPlugin(fastify: FastifyInstance) {
   await fastify.register(rateLimit, {
-    max: 100,
+    // Per IP. A household / office demo shares one IP across several users,
+    // and the chat screen polls, so 100/min was easy to trip.
+    max: 300,
     timeWindow: "1 minute",
     errorResponseBuilder: () => ({
       success: false,

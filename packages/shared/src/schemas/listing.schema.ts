@@ -16,7 +16,8 @@ const foodCategoryEnum = z.enum([
 export const createListingSchema = z.object({
   title: z.string().min(3).max(100),
   description: z.string().max(500).optional(),
-  images: z.array(z.string().url()).min(1).max(5),
+  // Photos are optional; dishes without one show a placeholder.
+  images: z.array(z.string().url()).max(5),
   price: z.number().positive(),
   quantity: z.number().int().positive(),
   category: foodCategoryEnum,
@@ -29,8 +30,8 @@ export const createListingSchema = z.object({
 
 export const updateListingSchema = z.object({
   title: z.string().min(3).max(100).optional(),
-  description: z.string().max(500).optional(),
-  images: z.array(z.string().url()).min(1).max(5).optional(),
+  description: z.string().max(500).nullable().optional(),
+  images: z.array(z.string().url()).max(5).optional(),
   price: z.number().positive().optional(),
   quantity: z.number().int().positive().optional(),
   category: foodCategoryEnum.optional(),
@@ -54,14 +55,23 @@ export const listingResponseSchema = z.object({
   updatedAt: z.string(),
   expiresAt: z.string().nullable(),
   distance: z.number().optional(),
+  seller: z
+    .object({
+      id: z.string().uuid(),
+      name: z.string().nullable(),
+      avatarUrl: z.string().nullable(),
+    })
+    .optional(),
 });
 
 export const listingsQuerySchema = z.object({
   lat: z.coerce.number().min(-90).max(90),
   lng: z.coerce.number().min(-180).max(180),
-  radius: z.coerce.number().positive().default(5000),
+  radius: z.coerce.number().positive().max(50000).default(5000),
   category: foodCategoryEnum.optional(),
-  cursor: z.string().uuid().optional(),
+  // Opaque pagination cursor (the offset of the next page). Results are
+  // ordered by distance, so an id-based cursor cannot page them correctly.
+  cursor: z.string().max(64).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 

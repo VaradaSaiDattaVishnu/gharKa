@@ -13,6 +13,8 @@ export interface Conversation {
   otherUserId: string;
   otherUserName: string;
   otherUserAvatar: string | null;
+  listingTitle: string | null;
+  orderStatus: string;
   lastMessage: string;
   lastMessageAt: Date;
   unreadCount: number;
