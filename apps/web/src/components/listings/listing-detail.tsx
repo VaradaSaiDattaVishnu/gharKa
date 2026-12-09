@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
+import Link from "next/link";
 import { motion } from "framer-motion";
-import { ArrowLeft, Minus, Plus, Clock, MapPin } from "lucide-react";
+import { ArrowLeft, Minus, Plus, Clock, MapPin, ChefHat } from "lucide-react";
+import { SafeImage } from "@/components/ui/safe-image";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -14,7 +15,7 @@ import { CATEGORY_DISPLAY_NAMES, type FoodCategory } from "@gharka/shared";
 
 interface Seller {
   id: string;
-  name: string;
+  name: string | null;
   avatarUrl: string | null;
 }
 
@@ -30,6 +31,8 @@ interface ListingDetailProps {
   distance?: number;
   createdAt: string;
   seller?: Seller;
+  isActive: boolean;
+  isOwnListing: boolean;
   onBack: () => void;
   onRequest: (quantity: number) => void;
   isRequesting?: boolean;
@@ -45,12 +48,15 @@ export function ListingDetail({
   distance,
   createdAt,
   seller,
+  isActive,
+  isOwnListing,
   onBack,
   onRequest,
   isRequesting,
 }: ListingDetailProps) {
   const [orderQty, setOrderQty] = useState(1);
   const [showConfirm, setShowConfirm] = useState(false);
+  const available = isActive && availableQuantity > 0;
 
   return (
     <motion.div
@@ -60,18 +66,14 @@ export function ListingDetail({
     >
       {/* Parallax Header Image */}
       <div className="relative h-64 sm:h-80 lg:h-96 overflow-hidden bg-cloud">
-        {images[0] ? (
-          <Image
-            src={images[0]}
-            alt={title}
-            fill
-            className="object-cover"
-            priority
-            sizes="100vw"
-          />
-        ) : (
-          <div className="h-full bg-gradient-to-br from-turmeric-light to-coriander-light" />
-        )}
+        <SafeImage
+          src={images[0]}
+          alt={title}
+          fill
+          className="object-cover"
+          priority
+          sizes="100vw"
+        />
         <div className="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent" />
         <button
           onClick={onBack}
@@ -113,8 +115,8 @@ export function ListingDetail({
               <Clock className="h-4 w-4" />
               {formatTimeAgo(createdAt)}
             </span>
-            <span className="text-coriander font-medium">
-              {availableQuantity} available
+            <span className={available ? "text-coriander font-medium" : "text-error font-medium"}>
+              {available ? `${availableQuantity} available` : "Sold out / unavailable"}
             </span>
           </div>
 
@@ -129,7 +131,7 @@ export function ListingDetail({
               />
               <div>
                 <p className="font-heading font-bold text-charcoal">
-                  {seller.name}
+                  {seller.name || "Neighbour cook"}
                 </p>
                 <p className="text-xs font-body text-slate flex items-center gap-1">
                   <MapPin className="h-3 w-3" />
@@ -140,14 +142,31 @@ export function ListingDetail({
           )}
 
           {/* Request Button */}
-          {availableQuantity > 0 && (
+          {isOwnListing ? (
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-coriander-light/60 p-3">
+              <span className="flex items-center gap-2 text-sm font-body text-coriander-dark">
+                <ChefHat className="h-4 w-4" />
+                This is your dish
+              </span>
+              <Link href="/sell" className="text-sm font-body font-semibold text-coriander-dark hover:underline">
+                Manage in My Kitchen
+              </Link>
+            </div>
+          ) : available ? (
             <Button
               variant="primary"
               size="lg"
               className="w-full"
-              onClick={() => setShowConfirm(true)}
+              onClick={() => {
+                setOrderQty(1);
+                setShowConfirm(true);
+              }}
             >
               Request This Dish
+            </Button>
+          ) : (
+            <Button variant="ghost" size="lg" className="w-full" disabled>
+              No longer available
             </Button>
           )}
 
@@ -211,7 +230,7 @@ export function ListingDetail({
             size="lg"
             className="w-full"
             onClick={() => {
-              onRequest(orderQty);
+              onRequest(Math.min(orderQty, availableQuantity));
               setShowConfirm(false);
             }}
             isLoading={isRequesting}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import { cn, getInitials } from "@/lib/utils";
 
@@ -33,6 +34,10 @@ export function Avatar({
   blob = false,
 }: AvatarProps) {
   const initials = getInitials(name || null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  // Avatars saved before uploads worked are dead blob: URLs.
+  const showImage = !!src && !failed && !src.startsWith("blob:");
 
   return (
     <div
@@ -45,13 +50,15 @@ export function Avatar({
       role="img"
       aria-label={name ? `Avatar of ${name}` : "User avatar"}
     >
-      {src ? (
+      {showImage ? (
         <Image
           src={src}
           alt={name || "User avatar"}
           width={imageSizeMap[size]}
           height={imageSizeMap[size]}
           className="h-full w-full object-cover"
+          unoptimized={!src.startsWith("https://res.cloudinary.com/")}
+          onError={() => setFailed(true)}
         />
       ) : (
         <span>{initials}</span>

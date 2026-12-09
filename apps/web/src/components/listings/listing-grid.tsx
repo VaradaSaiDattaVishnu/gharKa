@@ -14,7 +14,7 @@ interface ListingItem {
   category: string;
   distance?: number;
   seller?: {
-    name: string;
+    name: string | null;
     avatarUrl: string | null;
   };
 }
@@ -80,7 +80,7 @@ export function ListingGrid({
           images={listing.images}
           price={listing.price}
           category={listing.category}
-          sellerName={listing.seller?.name}
+          sellerName={listing.seller?.name ?? undefined}
           sellerAvatar={listing.seller?.avatarUrl}
           distance={listing.distance}
           index={index}

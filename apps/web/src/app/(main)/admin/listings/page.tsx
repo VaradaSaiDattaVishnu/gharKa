@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowLeft, Trash2 } from "lucide-react";
@@ -11,28 +10,34 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListingCardSkeleton } from "@/components/ui/skeleton";
-import { useAllListings } from "@/hooks/use-listings";
-import { useDeleteListing } from "@/hooks/use-listing";
+import { SafeImage } from "@/components/ui/safe-image";
+import { useAllListings, type AdminListing } from "@/hooks/use-listings";
+import { useAdminDeleteListing } from "@/hooks/use-listing";
 import { useUIStore } from "@/store/ui-store";
 import { formatPrice } from "@/lib/utils";
 import { CATEGORY_DISPLAY_NAMES, type FoodCategory } from "@gharka/shared";
 
 export default function AdminListingsPage() {
   const { data, isLoading } = useAllListings();
-  const deleteListing = useDeleteListing();
+  const deleteListing = useAdminDeleteListing();
   const { addToast } = useUIStore();
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdminListing | null>(null);
 
   const listings = data?.data || [];
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
-      await deleteListing.mutateAsync(deleteTarget);
-      addToast("Listing removed", "success");
+      const res = await deleteListing.mutateAsync(deleteTarget.id);
+      addToast(
+        res.data.deactivated
+          ? "Listing hidden (it has orders, so their history is kept)"
+          : "Listing removed",
+        "success"
+      );
       setDeleteTarget(null);
-    } catch {
-      addToast("Failed to remove listing", "error");
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : "Failed to remove listing", "error");
     }
   };
 
@@ -72,19 +77,13 @@ export default function AdminListingsPage() {
             >
               <Card className="overflow-hidden">
                 <div className="relative aspect-[3/2] bg-cloud">
-                  {listing.images[0] ? (
-                    <Image
-                      src={listing.images[0]}
-                      alt={listing.title}
-                      fill
-                      className="object-cover"
-                      sizes="(max-width: 640px) 100vw, 50vw"
-                    />
-                  ) : (
-                    <div className="h-full flex items-center justify-center text-ash/30">
-                      No image
-                    </div>
-                  )}
+                  <SafeImage
+                    src={listing.images?.[0]}
+                    alt={listing.title}
+                    fill
+                    className="object-cover"
+                    sizes="(max-width: 640px) 100vw, 50vw"
+                  />
                 </div>
                 <div className="p-4">
                   <div className="flex items-start justify-between">
@@ -92,6 +91,9 @@ export default function AdminListingsPage() {
                       <h3 className="font-heading font-bold text-sm text-charcoal">
                         {listing.title}
                       </h3>
+                      <p className="text-xs font-body text-slate mt-0.5">
+                        by {listing.sellerName ?? "Unknown"} · {listing.availableQuantity}/{listing.quantity} left
+                      </p>
                       <Badge variant="turmeric" className="mt-1">
                         {CATEGORY_DISPLAY_NAMES[
                           listing.category as FoodCategory
@@ -104,13 +106,14 @@ export default function AdminListingsPage() {
                   </div>
                   <div className="flex items-center justify-between mt-3">
                     <Badge variant={listing.isActive ? "coriander" : "ash"}>
-                      {listing.isActive ? "Active" : "Inactive"}
+                      {listing.isActive ? "Live" : "Hidden"}
                     </Badge>
                     <Button
+                      aria-label={`Remove ${listing.title}`}
                       variant="ghost"
                       size="sm"
                       className="text-error hover:bg-red-50"
-                      onClick={() => setDeleteTarget(listing.id)}
+                      onClick={() => setDeleteTarget(listing)}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -129,8 +132,9 @@ export default function AdminListingsPage() {
       >
         <div className="space-y-4">
           <p className="text-sm font-body text-slate">
-            Are you sure you want to remove this listing? This action cannot be
-            undone.
+            Remove <span className="font-semibold text-charcoal">{deleteTarget?.title}</span>?
+            If it has orders it will be hidden from the feed instead, so buyers and the
+            cook keep their order history.
           </p>
           <div className="flex gap-3">
             <Button

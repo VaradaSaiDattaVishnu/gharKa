@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { MessageCircle } from "lucide-react";
 import { ConversationCard } from "@/components/chat/conversation-card";
@@ -8,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useConversations } from "@/hooks/use-messages";
 
 export default function ChatPage() {
+  const router = useRouter();
   const { data, isLoading } = useConversations();
   const conversations = data?.data || [];
 
@@ -34,6 +36,8 @@ export default function ChatPage() {
           icon={<MessageCircle className="h-16 w-16" />}
           title="No conversations yet"
           description="When you place an order or receive one, you can chat with the other person here."
+          actionLabel="View orders"
+          onAction={() => router.push("/orders")}
         />
       ) : (
         <motion.div
@@ -47,6 +51,7 @@ export default function ChatPage() {
               orderId={conv.orderId}
               otherUserName={conv.otherUserName}
               otherUserAvatar={conv.otherUserAvatar}
+              listingTitle={conv.listingTitle}
               lastMessage={conv.lastMessage}
               lastMessageAt={conv.lastMessageAt as unknown as string}
               unreadCount={conv.unreadCount}

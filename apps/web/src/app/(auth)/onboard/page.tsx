@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { Camera, ChefHat, ShoppingBag, Utensils } from "lucide-react";
@@ -10,8 +10,11 @@ import { Avatar } from "@/components/ui/avatar";
 import { OnboardingSlides } from "@/components/onboarding/onboarding-slides";
 import { LocationPrompt } from "@/components/shared/location-prompt";
 import { useOnboard } from "@/hooks/use-auth";
+import { useAuthHydrated } from "@/hooks/use-hydrated";
+import { useAuthStore } from "@/store/auth-store";
 import { useLocationStore } from "@/store/location-store";
 import { useUIStore } from "@/store/ui-store";
+import { uploadImage } from "@/lib/upload";
 import { cn } from "@/lib/utils";
 
 type Step = "slides" | "profile" | "location";
@@ -21,16 +24,43 @@ export default function OnboardPage() {
   const [step, setStep] = useState<Step>("slides");
   const [name, setName] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [role, setRole] = useState<"BUYER" | "SELLER" | null>(null);
   const onboard = useOnboard();
   const { hasPermission } = useLocationStore();
   const { addToast } = useUIStore();
+  const hydrated = useAuthHydrated();
+  const { isAuthenticated, isOnboarded, user } = useAuthStore();
+  const checkedEntry = useRef(false);
+
+  // Decide once, on arrival: logged-out visitors go to login, and people who
+  // already finished onboarding skip it. (Finishing the profile step below
+  // flips isOnboarded, which must not bounce them off the location step.)
+  useEffect(() => {
+    if (!hydrated || checkedEntry.current) return;
+    checkedEntry.current = true;
+    if (!isAuthenticated) router.replace("/login");
+    else if (isOnboarded) router.replace("/feed");
+    else if (user?.name) setName(user.name);
+  }, [hydrated, isAuthenticated, isOnboarded, user, router]);
+
+  const handleAvatar = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingAvatar(true);
+    try {
+      setAvatarUrl(await uploadImage(file, "avatars"));
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : "Photo upload failed", "error");
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   const handleSlidesComplete = () => setStep("profile");
 
   const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !role) return;
+    if (name.trim().length < 2 || !role) return;
 
     try {
       await onboard.mutateAsync({
@@ -102,11 +132,10 @@ export default function OnboardPage() {
                         type="file"
                         accept="image/*"
                         className="sr-only"
+                        disabled={uploadingAvatar}
                         onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            setAvatarUrl(URL.createObjectURL(file));
-                          }
+                          handleAvatar(e.target.files?.[0]);
+                          e.target.value = "";
                         }}
                         aria-label="Upload avatar"
                       />
@@ -180,7 +209,7 @@ export default function OnboardPage() {
                   size="lg"
                   className="w-full"
                   isLoading={onboard.isPending}
-                  disabled={!name.trim() || !role}
+                  disabled={name.trim().length < 2 || !role || uploadingAvatar}
                 >
                   <Utensils className="mr-2 h-5 w-5" />
                   Let&apos;s go!

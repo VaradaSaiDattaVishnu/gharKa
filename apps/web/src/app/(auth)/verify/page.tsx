@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useVerifyOtp } from "@/hooks/use-auth";
 import { sendOtp as firebaseResendOtp, setupRecaptcha } from "@/lib/firebase";
 import { useUIStore } from "@/store/ui-store";
+import { useRedirectIfSignedIn } from "@/hooks/use-redirect-if-signed-in";
 
 export default function VerifyPage() {
   const router = useRouter();
@@ -18,9 +19,12 @@ export default function VerifyPage() {
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const verifyOtp = useVerifyOtp();
   const { addToast } = useUIStore();
+  const [phone, setPhone] = useState<string | null>(null);
+  useRedirectIfSignedIn();
 
   useEffect(() => {
     inputRefs.current[0]?.focus();
+    setPhone(sessionStorage.getItem("gharka_phone"));
   }, []);
 
   useEffect(() => {
@@ -131,8 +135,11 @@ export default function VerifyPage() {
               Verify your number
             </h1>
             <p className="text-sm font-body text-slate mt-1">
-              Enter the 6-digit code we sent to your phone
+              Enter the 6-digit code we sent to {phone ?? "your phone"}
             </p>
+            <Link href="/login" className="text-xs font-body text-turmeric hover:underline">
+              Wrong number?
+            </Link>
           </div>
 
           <div className="flex justify-center gap-2" onPaste={handlePaste}>

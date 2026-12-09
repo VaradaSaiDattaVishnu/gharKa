@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { SafeImage } from "@/components/ui/safe-image";
 import { motion } from "framer-motion";
 import { Clock } from "lucide-react";
 import { OrderStatusBadge } from "./order-status-badge";
@@ -52,27 +52,13 @@ export function OrderCard({
       >
         <div className="flex gap-3">
           <div className="relative h-16 w-16 rounded-xl overflow-hidden bg-cloud shrink-0">
-            {listing?.images[0] ? (
-              <Image
-                src={listing.images[0]}
-                alt={listing.title || "Order"}
-                fill
-                className="object-cover"
-                sizes="64px"
-              />
-            ) : (
-              <div className="h-full w-full flex items-center justify-center text-ash">
-                <svg
-                  width="24"
-                  height="24"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  opacity="0.3"
-                >
-                  <circle cx="12" cy="14" r="8" />
-                </svg>
-              </div>
-            )}
+            <SafeImage
+              src={listing?.images?.[0]}
+              alt={listing?.title || "Order"}
+              fill
+              className="object-cover"
+              sizes="64px"
+            />
           </div>
 
           <div className="flex-1 min-w-0 space-y-1.5">
@@ -97,7 +83,7 @@ export function OrderCard({
             <div className="flex items-center justify-between text-xs font-body text-ash">
               <span>
                 Qty: {quantity}{" "}
-                {listing?.price && (
+                {!!listing?.price && (
                   <span className="text-turmeric font-medium">
                     {formatPrice(listing.price * quantity)}
                   </span>

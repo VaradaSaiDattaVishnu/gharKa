@@ -3,7 +3,7 @@
 // "http://localhost:3001" and every API call from the deployed site fails
 // (looks like "the app doesn't work"). So in production fall back to the real
 // Render URL; only local dev falls back to localhost.
-const API_BASE_URL =
+export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL ||
   (process.env.NODE_ENV === "production"
     ? "https://gharka-api.onrender.com"
@@ -13,12 +13,32 @@ interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | undefined>;
 }
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public code?: string
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+type SessionEndedHandler = (reason: "expired" | "suspended") => void;
+
 class ApiClient {
   private baseUrl: string;
   private refreshPromise: Promise<boolean> | null = null;
+  private onSessionEnded: SessionEndedHandler | null = null;
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
+  }
+
+  // The auth store registers this so a dead session clears app state (user,
+  // query cache, socket) instead of just wiping tokens behind its back.
+  setSessionEndedHandler(handler: SessionEndedHandler) {
+    this.onSessionEnded = handler;
   }
 
   private getToken(): string | null {
@@ -33,6 +53,15 @@ class ApiClient {
   private clearToken() {
     localStorage.removeItem("gharka_token");
     localStorage.removeItem("gharka_refresh");
+  }
+
+  private endSession(reason: "expired" | "suspended") {
+    this.clearToken();
+    if (this.onSessionEnded) {
+      this.onSessionEnded(reason);
+    } else if (typeof window !== "undefined") {
+      window.location.href = "/login";
+    }
   }
 
   private buildUrl(
@@ -50,26 +79,32 @@ class ApiClient {
     return url.toString();
   }
 
-  private async handleResponse<T>(response: Response): Promise<T> {
-    if (response.status === 401) {
-      const refreshed = await this.refreshToken();
-      if (!refreshed) {
-        this.clearToken();
-        if (typeof window !== "undefined") {
-          window.location.href = "/login";
-        }
-        throw new Error("Authentication failed");
+  private async readError(response: Response): Promise<ApiError> {
+    const errorData = await response.json().catch(() => ({
+      error: { message: response.statusText },
+    }));
+    return new ApiError(
+      errorData.error?.message || `Request failed: ${response.status}`,
+      response.status,
+      errorData.error?.code
+    );
+  }
+
+  private async handleResponse<T>(response: Response, canRetry: boolean): Promise<T> {
+    if (response.status === 401 && this.getToken()) {
+      if (canRetry && (await this.refreshToken())) {
+        throw new Error("RETRY");
       }
-      throw new Error("RETRY");
+      this.endSession("expired");
+      throw new ApiError("Your session has expired. Please log in again.", 401);
     }
 
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({
-        error: { message: response.statusText },
-      }));
-      throw new Error(
-        errorData.error?.message || `Request failed: ${response.status}`
-      );
+      const error = await this.readError(response);
+      if (error.code === "ACCOUNT_SUSPENDED") {
+        this.endSession("suspended");
+      }
+      throw error;
     }
 
     return response.json();
@@ -80,8 +115,7 @@ class ApiClient {
     // (e.g. a page firing multiple calls after the access token expired), they
     // must share ONE refresh call — otherwise each sends the same refresh
     // token, the server rotates (invalidates) it on the first call, and the
-    // rest fail and force a logout. That race is the "logged out when I click
-    // around" bug.
+    // rest fail and force a logout.
     if (!this.refreshPromise) {
       this.refreshPromise = this.doRefresh().finally(() => {
         this.refreshPromise = null;
@@ -157,37 +191,45 @@ class ApiClient {
     return new Error("Something went wrong. Please try again.");
   }
 
+  private buildHeaders(options: RequestOptions): Record<string, string> {
+    const headers: Record<string, string> = {
+      ...(options.headers as Record<string, string> | undefined),
+    };
+    // Only declare JSON when there is a body: Fastify rejects an empty body
+    // sent with Content-Type: application/json (broke DELETE and the
+    // body-less PATCH endpoints such as /toggle and /read).
+    if (options.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    const token = this.getToken();
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+    return headers;
+  }
+
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const { params, ...fetchOptions } = options;
     const url = this.buildUrl(path, params);
-    const token = this.getToken();
-
-    const headers: HeadersInit = {
-      "Content-Type": "application/json",
-      ...options.headers,
-    };
-
-    if (token) {
-      (headers as Record<string, string>)["Authorization"] = `Bearer ${token}`;
-    }
 
     try {
       const response = await this.fetchWithTimeout(url, {
         ...fetchOptions,
-        headers,
+        headers: this.buildHeaders(options),
       });
 
-      return await this.handleResponse<T>(response);
+      return await this.handleResponse<T>(response, true);
     } catch (error) {
       if (error instanceof Error && error.message === "RETRY") {
-        const retryResponse = await this.fetchWithTimeout(url, {
-          ...fetchOptions,
-          headers: {
-            ...headers,
-            Authorization: `Bearer ${this.getToken()}`,
-          },
-        });
-        return this.handleResponse<T>(retryResponse);
+        try {
+          const retryResponse = await this.fetchWithTimeout(url, {
+            ...fetchOptions,
+            headers: this.buildHeaders(options),
+          });
+          return await this.handleResponse<T>(retryResponse, false);
+        } catch (retryError) {
+          throw this.normalizeError(retryError);
+        }
       }
       throw this.normalizeError(error);
     }
@@ -203,14 +245,14 @@ class ApiClient {
   async post<T>(path: string, body?: unknown): Promise<T> {
     return this.request<T>(path, {
       method: "POST",
-      body: body ? JSON.stringify(body) : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   }
 
   async patch<T>(path: string, body?: unknown): Promise<T> {
     return this.request<T>(path, {
       method: "PATCH",
-      body: body ? JSON.stringify(body) : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   }
 
@@ -218,30 +260,16 @@ class ApiClient {
     return this.request<T>(path, { method: "DELETE" });
   }
 
-  async upload<T>(path: string, formData: FormData): Promise<T> {
-    const token = this.getToken();
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
-
-    try {
-      const response = await this.fetchWithTimeout(
-        `${this.baseUrl}${path}`,
-        { method: "POST", headers, body: formData },
-        120000
-      );
-      return await this.handleResponse<T>(response);
-    } catch (error) {
-      throw this.normalizeError(error);
-    }
-  }
-
   setAuthTokens(accessToken: string, refreshToken?: string) {
     this.setToken(accessToken);
     if (refreshToken) {
       localStorage.setItem("gharka_refresh", refreshToken);
     }
+  }
+
+  getRefreshToken(): string | null {
+    if (typeof window === "undefined") return null;
+    return localStorage.getItem("gharka_refresh");
   }
 
   logout() {

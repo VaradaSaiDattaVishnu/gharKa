@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { ArrowLeft } from "lucide-react";
 import { ListingForm } from "@/components/listings/listing-form";
+import { BecomeCook } from "@/components/shared/become-cook";
 import { useCreateListing } from "@/hooks/use-listing";
+import { useAuthStore } from "@/store/auth-store";
 import { useUIStore } from "@/store/ui-store";
 import type { CreateListingInput } from "@gharka/shared";
 
@@ -12,6 +14,8 @@ export default function NewListingPage() {
   const router = useRouter();
   const createListing = useCreateListing();
   const { addToast } = useUIStore();
+  const role = useAuthStore((s) => s.user?.role);
+  const isCook = role === "SELLER" || role === "ADMIN";
 
   const handleSubmit = async (data: CreateListingInput) => {
     try {
@@ -33,11 +37,11 @@ export default function NewListingPage() {
         animate={{ opacity: 1, y: 0 }}
       >
         <button
-          onClick={() => router.back()}
+          onClick={() => router.push("/sell")}
           className="flex items-center gap-1.5 text-sm font-body text-slate hover:text-charcoal transition-colors mb-6"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back
+          My Kitchen
         </button>
 
         <div className="mb-8">
@@ -49,10 +53,14 @@ export default function NewListingPage() {
           </p>
         </div>
 
-        <ListingForm
-          onSubmit={handleSubmit}
-          isLoading={createListing.isPending}
-        />
+        {isCook ? (
+          <ListingForm
+            onSubmit={handleSubmit}
+            isLoading={createListing.isPending}
+          />
+        ) : (
+          <BecomeCook />
+        )}
       </motion.div>
     </div>
   );

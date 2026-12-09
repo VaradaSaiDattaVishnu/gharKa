@@ -8,6 +8,8 @@ import { Phone } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useSendOtp } from "@/hooks/use-auth";
+import { useRedirectIfSignedIn } from "@/hooks/use-redirect-if-signed-in";
+import { DemoLogin } from "@/components/auth/demo-login";
 import { setupRecaptcha } from "@/lib/firebase";
 import { useUIStore } from "@/store/ui-store";
 
@@ -16,6 +18,7 @@ export default function LoginPage() {
   const [phone, setPhone] = useState("");
   const sendOtp = useSendOtp();
   const { addToast } = useUIStore();
+  useRedirectIfSignedIn();
 
   useEffect(() => {
     setupRecaptcha("send-otp-btn");
@@ -93,7 +96,7 @@ export default function LoginPage() {
               size="lg"
               className="w-full"
               isLoading={sendOtp.isPending}
-              disabled={phone.length < 10}
+              disabled={phone.length !== 10}
             >
               Send OTP
             </Button>
@@ -102,6 +105,10 @@ export default function LoginPage() {
           <p className="text-xs text-center font-body text-ash">
             By continuing, you agree to our Terms of Service and Privacy Policy.
           </p>
+        </div>
+
+        <div className="mt-4">
+          <DemoLogin />
         </div>
       </motion.div>
     </div>

@@ -12,12 +12,9 @@ import type {
 export function useListing(id: string) {
   return useQuery({
     queryKey: ["listing", id],
-    queryFn: () =>
-      api.get<ApiResponse<ListingResponse & { seller?: { name: string; avatarUrl: string | null; id: string } }>>(
-        `/api/listings/${id}`
-      ),
+    queryFn: () => api.get<ApiResponse<ListingResponse>>(`/api/listings/${id}`),
     enabled: !!id,
-    staleTime: 60 * 1000,
+    staleTime: 30 * 1000,
   });
 }
 
@@ -48,14 +45,44 @@ export function useUpdateListing(id: string) {
   });
 }
 
-export function useDeleteListing() {
+export interface RemoveListingResult {
+  deleted: boolean;
+  deactivated: boolean;
+}
+
+function useRemoveListing(basePath: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (id: string) =>
-      api.delete<ApiResponse<null>>(`/api/listings/${id}`),
-    onSuccess: () => {
+      api.delete<ApiResponse<RemoveListingResult>>(`${basePath}/${id}`),
+    onSuccess: (_res, id) => {
       queryClient.invalidateQueries({ queryKey: ["listings"] });
+      queryClient.invalidateQueries({ queryKey: ["listing", id] });
+      queryClient.invalidateQueries({ queryKey: ["my-listings"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-listings"] });
+    },
+  });
+}
+
+// Sellers remove their own dishes; admins moderate any listing.
+export function useDeleteListing() {
+  return useRemoveListing("/api/listings");
+}
+
+export function useAdminDeleteListing() {
+  return useRemoveListing("/api/admin/listings");
+}
+
+export function useToggleListing() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) =>
+      api.patch<ApiResponse<ListingResponse>>(`/api/listings/${id}/toggle`),
+    onSuccess: (_res, id) => {
+      queryClient.invalidateQueries({ queryKey: ["listings"] });
+      queryClient.invalidateQueries({ queryKey: ["listing", id] });
       queryClient.invalidateQueries({ queryKey: ["my-listings"] });
     },
   });

@@ -1,17 +1,41 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import { Send } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface ChatInputProps {
   onSend: (message: string) => void;
+  onTyping?: (isTyping: boolean) => void;
   disabled?: boolean;
 }
 
-export function ChatInput({ onSend, disabled }: ChatInputProps) {
+export function ChatInput({ onSend, onTyping, disabled }: ChatInputProps) {
   const [text, setText] = useState("");
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isTyping = useRef(false);
+
+  const stopTyping = () => {
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    if (isTyping.current) {
+      isTyping.current = false;
+      onTyping?.(false);
+    }
+  };
+
+  useEffect(() => () => stopTyping(), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleChange = (value: string) => {
+    setText(value);
+    if (!onTyping) return;
+    if (!isTyping.current && value.trim()) {
+      isTyping.current = true;
+      onTyping(true);
+    }
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    typingTimer.current = setTimeout(stopTyping, 2000);
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -19,6 +43,7 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
     if (!trimmed) return;
     onSend(trimmed);
     setText("");
+    stopTyping();
   };
 
   return (
@@ -29,7 +54,8 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
       <input
         type="text"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => handleChange(e.target.value)}
+        maxLength={1000}
         placeholder="Type a message..."
         className="flex-1 h-10 rounded-full border border-mist bg-cloud px-4 text-sm font-body text-charcoal placeholder:text-ash focus:outline-none focus:ring-2 focus:ring-turmeric/40 focus:border-turmeric transition-all"
         disabled={disabled}

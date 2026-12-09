@@ -7,9 +7,11 @@ interface AuthState {
   token: string | null;
   isAuthenticated: boolean;
   isOnboarded: boolean;
+  /** True after the user chose to log out (vs. an expired/suspended session). */
+  signedOutByUser: boolean;
   setUser: (user: UserResponse) => void;
   login: (token: string, refreshToken: string, user: UserResponse) => void;
-  logout: () => void;
+  logout: (opts?: { byUser?: boolean }) => void;
   updateProfile: (updates: Partial<UserResponse>) => void;
   setOnboarded: (value: boolean) => void;
 }
@@ -21,6 +23,7 @@ export const useAuthStore = create<AuthState>()(
       token: null,
       isAuthenticated: false,
       isOnboarded: false,
+      signedOutByUser: false,
 
       setUser: (user) => set({ user }),
 
@@ -29,10 +32,10 @@ export const useAuthStore = create<AuthState>()(
           localStorage.setItem("gharka_token", token);
           localStorage.setItem("gharka_refresh", refreshToken);
         }
-        set({ user, token, isAuthenticated: true });
+        set({ user, token, isAuthenticated: true, signedOutByUser: false });
       },
 
-      logout: () => {
+      logout: (opts) => {
         if (typeof window !== "undefined") {
           localStorage.removeItem("gharka_token");
           localStorage.removeItem("gharka_refresh");
@@ -42,6 +45,7 @@ export const useAuthStore = create<AuthState>()(
           token: null,
           isAuthenticated: false,
           isOnboarded: false,
+          signedOutByUser: !!opts?.byUser,
         });
       },
 

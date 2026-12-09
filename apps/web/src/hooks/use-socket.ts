@@ -1,56 +1,46 @@
 "use client";
 
-import { useEffect, useRef, useCallback } from "react";
-import {
-  getSocket,
-  connectSocket,
-  disconnectSocket,
-  joinRoom,
-  leaveRoom,
-} from "@/lib/socket-client";
+import { useEffect, useRef } from "react";
+import { getSocket, connectSocket, disconnectSocket } from "@/lib/socket-client";
 import { useAuthStore } from "@/store/auth-store";
 
-export function useSocket() {
-  const { isAuthenticated } = useAuthStore();
-  const connectedRef = useRef(false);
+// Owns the single app-wide connection. Mount once (in the main layout); pages
+// subscribe with useSocketEvent / useOrderRoom instead of connecting themselves.
+export function useSocketConnection() {
+  const userId = useAuthStore((s) => s.user?.id);
 
   useEffect(() => {
-    if (isAuthenticated && !connectedRef.current) {
-      connectSocket();
-      connectedRef.current = true;
-    }
+    if (!userId) return;
+    connectSocket();
+    return () => disconnectSocket();
+  }, [userId]);
+}
 
-    return () => {
-      if (connectedRef.current) {
-        disconnectSocket();
-        connectedRef.current = false;
-      }
-    };
-  }, [isAuthenticated]);
+export function useSocketEvent<T = unknown>(event: string, handler: (payload: T) => void) {
+  const handlerRef = useRef(handler);
+  handlerRef.current = handler;
 
-  const join = useCallback((room: string) => {
-    joinRoom(room);
-  }, []);
-
-  const leave = useCallback((room: string) => {
-    leaveRoom(room);
-  }, []);
-
-  const on = useCallback(
-    (event: string, callback: (...args: unknown[]) => void) => {
-      const socket = getSocket();
-      socket.on(event, callback);
-      return () => {
-        socket.off(event, callback);
-      };
-    },
-    []
-  );
-
-  const emit = useCallback((event: string, ...args: unknown[]) => {
+  useEffect(() => {
     const socket = getSocket();
-    socket.emit(event, ...args);
-  }, []);
+    const listener = (payload: T) => handlerRef.current(payload);
+    socket.on(event, listener);
+    return () => {
+      socket.off(event, listener);
+    };
+  }, [event]);
+}
 
-  return { join, leave, on, emit };
+// Joins the order's room (typing indicators) and re-joins after reconnects.
+export function useOrderRoom(orderId: string | undefined) {
+  useEffect(() => {
+    if (!orderId) return;
+    const socket = getSocket();
+    const join = () => socket.emit("order:join", orderId);
+    if (socket.connected) join();
+    socket.on("connect", join);
+    return () => {
+      socket.off("connect", join);
+      if (socket.connected) socket.emit("order:leave", orderId);
+    };
+  }, [orderId]);
 }

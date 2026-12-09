@@ -22,15 +22,20 @@ export function BottomSheet({
   const dragControls = useDragControls();
 
   useEffect(() => {
-    if (open) {
-      document.body.style.overflow = "hidden";
-    } else {
+    if (!open) {
       document.body.style.overflow = "";
+      return;
     }
+    document.body.style.overflow = "hidden";
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", handleEscape);
     return () => {
       document.body.style.overflow = "";
+      document.removeEventListener("keydown", handleEscape);
     };
-  }, [open]);
+  }, [open, onClose]);
 
   const handleDragEnd = (_event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     if (info.offset.y > 100 || info.velocity.y > 300) {
@@ -41,7 +46,7 @@ export function BottomSheet({
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-50">
+        <div className="fixed inset-0 z-50 flex items-end justify-center">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -60,7 +65,8 @@ export function BottomSheet({
             dragElastic={0.2}
             onDragEnd={handleDragEnd}
             className={cn(
-              "absolute bottom-0 left-0 right-0 max-h-[85vh] rounded-t-3xl bg-white shadow-2xl overflow-hidden",
+              // Full-width sheet on phones; a centred panel on larger screens.
+              "relative w-full sm:max-w-xl max-h-[85vh] rounded-t-3xl bg-white shadow-2xl overflow-hidden",
               className
             )}
             role="dialog"

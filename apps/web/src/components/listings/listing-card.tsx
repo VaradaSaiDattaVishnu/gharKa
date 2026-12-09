@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { motion } from "framer-motion";
+import { SafeImage } from "@/components/ui/safe-image";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { DistanceBadge } from "./distance-badge";
@@ -19,6 +19,8 @@ interface ListingCardProps {
   sellerAvatar?: string | null;
   distance?: number;
   index?: number;
+  /** Render without a link (e.g. the live preview in the listing form). */
+  preview?: boolean;
 }
 
 export function ListingCard({
@@ -31,6 +33,7 @@ export function ListingCard({
   sellerAvatar,
   distance,
   index = 0,
+  preview = false,
 }: ListingCardProps) {
   return (
     <motion.div
@@ -43,7 +46,7 @@ export function ListingCard({
         ease: [0.22, 1, 0.36, 1],
       }}
     >
-      <Link href={`/feed/${id}`}>
+      <MaybeLink href={preview ? undefined : `/feed/${id}`}>
         <motion.article
           className="group rounded-2xl bg-white border border-mist/50 shadow-sm overflow-hidden"
           whileHover={{
@@ -52,39 +55,15 @@ export function ListingCard({
               "0 12px 24px -4px rgba(38, 50, 56, 0.08), 0 4px 8px -2px rgba(38, 50, 56, 0.04)",
           }}
           transition={{ type: "spring", stiffness: 300, damping: 25 }}
-          layoutId={`listing-${id}`}
         >
           <div className="relative aspect-[4/3] overflow-hidden bg-cloud">
-            {images[0] ? (
-              <Image
-                src={images[0]}
-                alt={title}
-                fill
-                className="object-cover transition-transform duration-300 group-hover:scale-105"
-                sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-              />
-            ) : (
-              <div className="flex items-center justify-center h-full">
-                <span className="text-4xl text-ash/40">
-                  <svg
-                    width="48"
-                    height="48"
-                    viewBox="0 0 48 48"
-                    fill="currentColor"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <circle cx="24" cy="28" r="16" opacity="0.2" />
-                    <path
-                      d="M20 18c0-4 2-7 4-9 2 2 4 5 4 9"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      fill="none"
-                      opacity="0.3"
-                    />
-                  </svg>
-                </span>
-              </div>
-            )}
+            <SafeImage
+              src={images[0]}
+              alt={title}
+              fill
+              className="object-cover transition-transform duration-300 group-hover:scale-105"
+              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+            />
             {distance !== undefined && (
               <div className="absolute top-3 right-3">
                 <DistanceBadge meters={distance} />
@@ -116,7 +95,11 @@ export function ListingCard({
             </div>
           </div>
         </motion.article>
-      </Link>
+      </MaybeLink>
     </motion.div>
   );
+}
+
+function MaybeLink({ href, children }: { href?: string; children: React.ReactNode }) {
+  return href ? <Link href={href}>{children}</Link> : <>{children}</>;
 }

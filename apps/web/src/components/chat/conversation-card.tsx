@@ -9,6 +9,7 @@ interface ConversationCardProps {
   orderId: string;
   otherUserName: string;
   otherUserAvatar: string | null;
+  listingTitle?: string | null;
   lastMessage: string;
   lastMessageAt: string;
   unreadCount: number;
@@ -18,6 +19,7 @@ export function ConversationCard({
   orderId,
   otherUserName,
   otherUserAvatar,
+  listingTitle,
   lastMessage,
   lastMessageAt,
   unreadCount,
@@ -42,7 +44,10 @@ export function ConversationCard({
                   : "font-semibold text-charcoal"
               )}
             >
-              {otherUserName}
+              {otherUserName || "Neighbour"}
+              {listingTitle && (
+                <span className="font-body font-normal text-xs text-slate"> · {listingTitle}</span>
+              )}
             </h4>
             <span className="text-[10px] font-body text-ash shrink-0 ml-2">
               {formatTimeAgo(lastMessageAt)}

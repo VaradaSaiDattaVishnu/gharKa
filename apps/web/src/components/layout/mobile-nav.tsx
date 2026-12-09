@@ -4,20 +4,17 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { Home, ShoppingBag, MessageCircle, UserCircle } from "lucide-react";
 import { useUIStore } from "@/store/ui-store";
+import { useAuthStore } from "@/store/auth-store";
 import { cn } from "@/lib/utils";
-
-const tabs = [
-  { href: "/feed", label: "Home", icon: Home },
-  { href: "/orders", label: "Orders", icon: ShoppingBag },
-  { href: "/chat", label: "Chat", icon: MessageCircle },
-  { href: "/profile", label: "Profile", icon: UserCircle },
-];
+import { getNavItems, isActivePath } from "./nav-items";
 
 export function MobileNav() {
   const pathname = usePathname();
   const { mobileNavVisible, setMobileNavVisible } = useUIStore();
+  const role = useAuthStore((s) => s.user?.role);
+  // Admin tools stay in the profile menu on phones to keep the bar to 5 tabs.
+  const tabs = getNavItems(role === "ADMIN" ? "SELLER" : role, { includeProfile: true });
   const lastScrollY = useRef(0);
 
   useEffect(() => {
@@ -49,8 +46,7 @@ export function MobileNav() {
         >
           <div className="flex items-center justify-around px-2 py-1">
             {tabs.map((tab) => {
-              const isActive =
-                pathname === tab.href || pathname.startsWith(tab.href + "/");
+              const isActive = isActivePath(pathname, tab.href);
               const Icon = tab.icon;
 
               return (
@@ -58,7 +54,7 @@ export function MobileNav() {
                   key={tab.href}
                   href={tab.href}
                   className={cn(
-                    "relative flex flex-col items-center justify-center py-2 px-3 rounded-xl transition-colors min-w-[60px]",
+                    "relative flex flex-col items-center justify-center py-2 px-2 rounded-xl transition-colors min-w-[56px]",
                     isActive ? "text-turmeric" : "text-ash"
                   )}
                   aria-current={isActive ? "page" : undefined}
