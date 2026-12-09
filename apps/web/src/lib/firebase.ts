@@ -3,6 +3,7 @@ import {
   getAuth,
   RecaptchaVerifier,
   signInWithPhoneNumber,
+  type Auth,
   type ConfirmationResult,
 } from "firebase/auth";
 
@@ -15,8 +16,17 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
 };
 
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
-const auth = getAuth(app);
+// Initialised on first use in the browser. Doing it at import time ran during
+// static prerendering, where a missing key throws auth/invalid-api-key and
+// fails the build for every page that (indirectly) imports this module.
+let auth: Auth | null = null;
+function getFirebaseAuth(): Auth {
+  if (!auth) {
+    const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
+    auth = getAuth(app);
+  }
+  return auth;
+}
 
 declare global {
   interface Window {
@@ -43,7 +53,7 @@ export function setupRecaptcha(buttonId: string) {
     window.recaptchaVerifier = null;
   }
 
-  window.recaptchaVerifier = new RecaptchaVerifier(auth, buttonId, {
+  window.recaptchaVerifier = new RecaptchaVerifier(getFirebaseAuth(), buttonId, {
     size: "invisible",
     callback: () => {},
     "expired-callback": () => {
@@ -59,7 +69,7 @@ export async function sendOtp(phone: string): Promise<void> {
     throw new Error("Recaptcha not initialized. Please refresh the page.");
   }
   try {
-    confirmationResult = await signInWithPhoneNumber(auth, phone, recaptchaVerifier);
+    confirmationResult = await signInWithPhoneNumber(getFirebaseAuth(), phone, recaptchaVerifier);
   } catch (error) {
     // Reset recaptcha on failure so it can be re-created on retry
     try {
@@ -81,4 +91,4 @@ export async function verifyOtp(code: string): Promise<string> {
   return idToken;
 }
 
-export { auth };
+export { getFirebaseAuth };
