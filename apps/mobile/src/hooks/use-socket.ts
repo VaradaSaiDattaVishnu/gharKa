@@ -16,6 +16,8 @@ export function useSocket() {
       if (!token || !mounted) return;
 
       const socket = io(API_BASE_URL, {
+        // Must match the API's Socket.io path.
+        path: '/ws',
         auth: { token },
         transports: ['websocket'],
         reconnectionAttempts: 5,
@@ -26,14 +28,18 @@ export function useSocket() {
         // Socket connected
       });
 
-      socket.on('new_message', () => {
+      socket.on('message:new', () => {
         queryClient.invalidateQueries({ queryKey: ['conversations'] });
         queryClient.invalidateQueries({ queryKey: ['messages'] });
       });
 
-      socket.on('order_update', () => {
+      const refreshOrders = () => {
         queryClient.invalidateQueries({ queryKey: ['orders'] });
-      });
+        queryClient.invalidateQueries({ queryKey: ['order'] });
+        queryClient.invalidateQueries({ queryKey: ['listings'] });
+      };
+      socket.on('order:new', refreshOrders);
+      socket.on('order:updated', refreshOrders);
 
       socket.on('disconnect', () => {
         // Socket disconnected

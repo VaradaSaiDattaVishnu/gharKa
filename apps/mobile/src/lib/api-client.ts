@@ -75,8 +75,10 @@ export async function apiClient<T = unknown>(
 ): Promise<T> {
   const { body, authenticated = true, headers: customHeaders, ...restOptions } = options;
 
+  // Only declare JSON when sending a body: the API rejects an empty body with
+  // Content-Type: application/json (DELETE, /toggle, /read).
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     ...(customHeaders as Record<string, string>),
   };
 
@@ -92,7 +94,7 @@ export async function apiClient<T = unknown>(
   let response = await fetch(url, {
     ...restOptions,
     headers,
-    body: body ? JSON.stringify(body) : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
   if (response.status === 401 && authenticated) {
@@ -108,7 +110,7 @@ export async function apiClient<T = unknown>(
       response = await fetch(url, {
         ...restOptions,
         headers,
-        body: body ? JSON.stringify(body) : undefined,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
       });
     } else {
       throw new ApiError(401, 'UNAUTHORIZED', 'Session expired. Please log in again.');
